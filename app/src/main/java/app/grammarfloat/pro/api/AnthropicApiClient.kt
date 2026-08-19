@@ -108,7 +108,7 @@ object AnthropicApiClient : ApiClient {
 
     override suspend fun adjustTone(text: String, tone: String, apiKey: String, modelId: String): String = withContext(Dispatchers.IO) {
         safeApiCall("Anthropic") {
-            val instruction = Prompts.getToneInstruction(tone)
+            val instruction = Prompts.getActionInstruction(tone)
 
             val payload = AnthropicRequest(
                 model = modelId,

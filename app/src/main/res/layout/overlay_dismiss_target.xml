@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/dismissTargetContainer"
+    android:layout_width="56dp"
+    android:layout_height="56dp"
+    android:background="@drawable/bg_dismiss_target"
+    android:elevation="6dp">
+
+    <ImageView
+        android:id="@+id/dismissTargetIcon"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_gravity="center"
+        android:src="@drawable/ic_close"
+        app:tint="#FFFFFF"
+        android:contentDescription="@string/drag_to_dismiss" />
+</FrameLayout>

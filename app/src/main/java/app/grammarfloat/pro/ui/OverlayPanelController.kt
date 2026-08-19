@@ -79,8 +79,10 @@ class OverlayPanelController(context: Context) {
     var onClose: (() -> Unit)? = null
     var onCopy: ((String) -> Unit)? = null
     var onReplace: ((String) -> Unit)? = null
+    var onSmartReply: (() -> Unit)? = null
     var onExplain: (() -> Unit)? = null
     var onAdjustTone: ((String) -> Unit)? = null
+    var onRestoreGrammar: (() -> Unit)? = null
 
     // ────────────────────────────────────────────────────────────────────────
     // init: wire up static button listeners
@@ -123,14 +125,29 @@ class OverlayPanelController(context: Context) {
 
         binding.btnAdjustTone.setOnClickListener {
             binding.layoutToneChips.isVisible = !binding.layoutToneChips.isVisible
+            binding.btnAdjustTone.setIconResource(
+                if (binding.layoutToneChips.isVisible) R.drawable.ic_expand_less
+                else R.drawable.ic_expand_more
+            )
+        }
+
+        binding.btnGrammar.setOnClickListener {
+            onRestoreGrammar?.invoke()
         }
 
         binding.chipProfessional.setOnClickListener { onAdjustTone?.invoke("professional") }
         binding.chipCasual.setOnClickListener       { onAdjustTone?.invoke("casual") }
         binding.chipShorten.setOnClickListener      { onAdjustTone?.invoke("shorten") }
         binding.chipExpand.setOnClickListener       { onAdjustTone?.invoke("expand") }
-        binding.chipFormal.setOnClickListener       { onAdjustTone?.invoke("formal") }
         binding.chipFriendly.setOnClickListener     { onAdjustTone?.invoke("friendly") }
+        binding.chipProofread.setOnClickListener    { onAdjustTone?.invoke("proofread") }
+        binding.chipRewrite.setOnClickListener      { onAdjustTone?.invoke("rewrite") }
+        binding.chipOldEnglish.setOnClickListener   { onAdjustTone?.invoke("old_english") }
+        binding.chipSmartReply.setOnClickListener   { onSmartReply?.invoke() }
+
+        listOf(binding.btnReplyOne, binding.btnReplyTwo, binding.btnReplyThree).forEach { button ->
+            button.setOnClickListener { onReplace?.invoke(button.text.toString()) }
+        }
 
         binding.tvExpandOriginal.setOnClickListener {
             android.transition.TransitionManager.beginDelayedTransition(
@@ -240,17 +257,25 @@ class OverlayPanelController(context: Context) {
      *                      on a background thread (in OverlayService) keeps this call jank-free.
      */
     fun showResult(originalText: String, correctedSpan: SpannableString) {
+        showResult(originalText, correctedSpan, isGrammarResult = true)
+    }
+
+    fun showResult(originalText: String, correctedSpan: SpannableString, isGrammarResult: Boolean) {
         binding.layoutLoading.visibility = View.GONE
         binding.layoutResult.visibility = View.VISIBLE
         binding.layoutError.visibility = View.GONE
         binding.layoutExplanation.visibility = View.GONE
         binding.tvExplanation.text = ""
         binding.btnWhy.visibility = View.VISIBLE
+        binding.btnGrammar.visibility = if (isGrammarResult) View.GONE else View.VISIBLE
         binding.layoutToneChips.visibility = View.GONE
+        binding.btnAdjustTone.setIconResource(R.drawable.ic_expand_more)
         binding.btnAdjustTone.visibility = View.VISIBLE
 
         binding.tvOriginalText.text = originalText
+        binding.tvCorrectedText.visibility = View.VISIBLE
         binding.tvCorrectedText.text = correctedSpan
+        binding.layoutSmartReplies.visibility = View.GONE
 
         binding.tvOriginalText.maxLines = 3
         binding.tvExpandOriginal.text = themedContext.getString(R.string.show_more)
@@ -260,6 +285,18 @@ class OverlayPanelController(context: Context) {
                 if (layout.getEllipsisCount(layout.lineCount - 1) > 0) View.VISIBLE
                 else View.GONE
         }
+    }
+
+    fun showSmartReplies(replies: List<String>) {
+        binding.layoutLoading.visibility = View.GONE
+        binding.layoutResult.visibility = View.VISIBLE
+        binding.layoutError.visibility = View.GONE
+        binding.tvCorrectedText.visibility = View.GONE
+        binding.layoutExplanation.visibility = View.GONE
+        binding.layoutSmartReplies.visibility = View.VISIBLE
+        listOf(binding.btnReplyOne, binding.btnReplyTwo, binding.btnReplyThree)
+            .zip(replies)
+            .forEach { (button, reply) -> button.text = reply }
     }
 
     fun showExplanationLoading() {

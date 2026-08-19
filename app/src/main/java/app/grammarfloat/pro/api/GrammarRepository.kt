@@ -37,6 +37,11 @@ class GrammarRepository(private val context: Context) {
         android.util.Log.d(TAG, "adjustTone → provider=${config.providerName}, model=${config.modelId}")
         config.apiClient.adjustTone(text, tone, config.apiKey, config.modelId)
     }
+
+    suspend fun generateSmartReplies(text: String): List<String> = withContext(Dispatchers.IO) {
+        val config = getClientConfig()
+        config.apiClient.generateSmartReplies(text, config.apiKey, config.modelId)
+    }
     
     @Volatile
     private var cachedProvider: Provider? = null

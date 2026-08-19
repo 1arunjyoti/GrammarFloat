@@ -28,7 +28,7 @@ android {
     compileSdk = 37
     defaultConfig {
         applicationId = "app.grammarfloat.pro"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 37
         versionCode = 2
         versionName = "2.2.0"

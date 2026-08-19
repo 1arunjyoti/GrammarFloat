@@ -33,11 +33,13 @@ class ManualCheckActivity : AppCompatActivity() {
     private lateinit var layoutError: LinearLayout
     private lateinit var layoutExplanation: LinearLayout
     private lateinit var layoutToneChips: View
+    private lateinit var layoutSmartReplies: View
     
     private lateinit var tvCorrectedText: TextView
     private lateinit var tvErrorMessage: TextView
     private lateinit var tvExplanation: TextView
     private lateinit var progressExplanation: ProgressBar
+    private lateinit var replyButtons: List<MaterialButton>
 
     private var currentCorrectedText: String? = null
     private var currentJob: Job? = null
@@ -75,8 +77,15 @@ class ManualCheckActivity : AppCompatActivity() {
         val chipCasual: Chip = findViewById(R.id.chipCasual)
         val chipShorten: Chip = findViewById(R.id.chipShorten)
         val chipExpand: Chip = findViewById(R.id.chipExpand)
-        val chipFormal: Chip = findViewById(R.id.chipFormal)
         val chipFriendly: Chip = findViewById(R.id.chipFriendly)
+        val chipProofread: Chip = findViewById(R.id.chipProofread)
+        val chipRewrite: Chip = findViewById(R.id.chipRewrite)
+        val chipOldEnglish: Chip = findViewById(R.id.chipOldEnglish)
+        val chipSmartReply: Chip = findViewById(R.id.chipSmartReply)
+        layoutSmartReplies = findViewById(R.id.layoutSmartReplies)
+        replyButtons = listOf(
+            findViewById(R.id.btnReplyOne), findViewById(R.id.btnReplyTwo), findViewById(R.id.btnReplyThree)
+        )
 
         // Make the EditText scrollable inside the NestedScrollView
         etInputText.setOnTouchListener { view, event ->
@@ -118,6 +127,10 @@ class ManualCheckActivity : AppCompatActivity() {
         btnWhy.setOnClickListener { fetchExplanation() }
         btnAdjustTone.setOnClickListener { 
             layoutToneChips.visibility = if (layoutToneChips.isVisible) View.GONE else View.VISIBLE
+            btnAdjustTone.icon = getDrawable(
+                if (layoutToneChips.isVisible) app.grammarfloat.pro.R.drawable.ic_expand_less
+                else app.grammarfloat.pro.R.drawable.ic_expand_more
+            )
         }
         
         btnReplace.setOnClickListener {
@@ -134,8 +147,17 @@ class ManualCheckActivity : AppCompatActivity() {
         chipCasual.setOnClickListener { processTone("Casual") }
         chipShorten.setOnClickListener { processTone("Shorten") }
         chipExpand.setOnClickListener { processTone("Expand") }
-        chipFormal.setOnClickListener { processTone("Formal") }
         chipFriendly.setOnClickListener { processTone("Friendly") }
+        chipProofread.setOnClickListener { processTone("Proofread") }
+        chipRewrite.setOnClickListener { processTone("Rewrite") }
+        chipOldEnglish.setOnClickListener { processTone("old_english") }
+        chipSmartReply.setOnClickListener { processSmartReplies() }
+        replyButtons.forEach { button ->
+            button.setOnClickListener {
+                etInputText.setText(button.text)
+                etInputText.setSelection(etInputText.text?.length ?: 0)
+            }
+        }
     }
 
     private fun showLoading() {
@@ -151,8 +173,12 @@ class ManualCheckActivity : AppCompatActivity() {
         
         val isNightMode = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
         tvCorrectedText.text = app.grammarfloat.pro.ui.TextDiffHighlighter.getHighlightedText(original, corrected, isNightMode)
+        tvCorrectedText.visibility = View.VISIBLE
+        layoutSmartReplies.visibility = View.GONE
         layoutExplanation.visibility = View.GONE
         layoutToneChips.visibility = View.GONE
+        findViewById<MaterialButton>(R.id.btnAdjustTone).icon =
+            getDrawable(R.drawable.ic_expand_more)
     }
 
 
@@ -195,6 +221,27 @@ class ManualCheckActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 android.util.Log.e("ManualCheckActivity", "Failed to adjust tone", e)
+                showError("Error: ${e.message}")
+            }
+        }
+    }
+
+    private fun processSmartReplies() {
+        val message = etInputText.text?.toString()?.trim() ?: return
+        currentJob?.cancel()
+        showLoading()
+        currentJob = lifecycleScope.launch {
+            try {
+                val replies = grammarRepository.generateSmartReplies(message)
+                layoutLoading.visibility = View.GONE
+                layoutError.visibility = View.GONE
+                layoutResult.visibility = View.VISIBLE
+                tvCorrectedText.visibility = View.GONE
+                layoutSmartReplies.visibility = View.VISIBLE
+                replyButtons.zip(replies).forEach { (button, reply) -> button.text = reply }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 showError("Error: ${e.message}")
             }
         }

@@ -20,18 +20,25 @@
     <string name="get_gemini">Get Google Gemini Key</string>
     
     <string name="grammar_check">Grammar Check</string>
+    <string name="restore_grammar">Grammar</string>
     <string name="close">Close</string>
     <string name="analyzing_text">Analyzing text…</string>
     <string name="why">Why?</string>
-    <string name="tone">Tone</string>
+    <string name="tone">Writing Tools</string>
     <string name="copy">Copy</string>
     <string name="replace">Replace</string>
     <string name="professional">Professional</string>
     <string name="casual">Casual</string>
     <string name="shorten">Shorten</string>
     <string name="expand">Expand</string>
-    <string name="formal">Formal</string>
     <string name="friendly">Friendly</string>
+    <string name="proofread">Proofread</string>
+    <string name="rewrite">Rewrite</string>
+    <string name="old_english">Old English</string>
+    <string name="tone_category">Tone</string>
+    <string name="action_category">Actions</string>
+    <string name="smart_reply">Smart Reply</string>
+    <string name="suggested_replies">Suggested Replies</string>
     <string name="retry">Retry</string>
     <string name="status_granted">Status: Granted</string>
     <string name="status_action_required">Status: Action Required</string>
@@ -97,4 +104,13 @@
     <string name="tutorial_step4_title">4. Custom Models (Optional)</string>
     <string name="tutorial_step4_desc">You can enter a model ID provided by the selected provider in the settings. To reset to the default model, simply clear the model text field and tap Verify again.</string>
     <string name="got_it">Got it</string>
+
+    <!-- Dismiss Floating Button -->
+    <string name="drag_to_dismiss">Drag here to dismiss</string>
+    <string name="release_to_dismiss">Release to dismiss</string>
+    <string name="floating_button_dismissed_temp">Floating button hidden for current session</string>
+
+    <!-- App Search -->
+    <string name="search_apps_hint">Search apps…</string>
+    <string name="no_apps_found">No matching apps found</string>
 </resources>

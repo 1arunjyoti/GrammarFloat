@@ -142,7 +142,7 @@ object GeminiApiClient : ApiClient {
         modelId: String
     ): String = withContext(Dispatchers.IO) {
         safeApiCall("Gemini") {
-            val instruction = Prompts.getToneInstruction(tone)
+            val instruction = Prompts.getActionInstruction(tone)
             if (usesInteractionsApi(modelId)) {
                 callInteractionsApi(
                     apiKey = apiKey,

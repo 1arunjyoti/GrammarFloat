@@ -31,6 +31,7 @@ class OverlayService : Service() {
 
     private var panelController: OverlayPanelController? = null
     private var currentCorrectedText: String? = null
+    private var grammarCorrectedText: String? = null
     private var isMockTest = false
     private lateinit var grammarRepository: GrammarRepository
 
@@ -68,6 +69,7 @@ class OverlayService : Service() {
         // Cancel any in-flight API call from a previous invocation.
         currentJob?.cancel()
         currentCorrectedText = null
+        grammarCorrectedText = null
 
         // If the service was re-triggered before the user closed the panel,
         // hide the old panel first so we start fresh.
@@ -108,6 +110,12 @@ class OverlayService : Service() {
         controller.onAdjustTone = { tone ->
             processTone(originalText, tone)
         }
+        controller.onRestoreGrammar = {
+            restoreGrammarResult(originalText)
+        }
+        controller.onSmartReply = {
+            processSmartReplies(originalText)
+        }
 
         // show() adds the view to WindowManager — must happen before showLoading().
         controller.show()
@@ -133,7 +141,8 @@ class OverlayService : Service() {
                         TextDiffHighlighter.getHighlightedText(originalText, corrected, isNight)
                     }
                     currentCorrectedText = corrected
-                    panelController?.showResult(originalText, spanned)
+                    grammarCorrectedText = corrected
+                    panelController?.showResult(originalText, spanned, isGrammarResult = true)
                     return@launch
                 }
 
@@ -144,7 +153,8 @@ class OverlayService : Service() {
                     TextDiffHighlighter.getHighlightedText(originalText, corrected, isNight)
                 }
                 currentCorrectedText = corrected
-                panelController?.showResult(originalText, spanned)
+                grammarCorrectedText = corrected
+                panelController?.showResult(originalText, spanned, isGrammarResult = true)
 
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e // Always re-throw CancellationException
@@ -174,7 +184,7 @@ class OverlayService : Service() {
                         TextDiffHighlighter.getHighlightedText(originalText, newText, isNightMode())
                     }
                     currentCorrectedText = newText
-                    panelController?.showResult(originalText, spanned)
+                    panelController?.showResult(originalText, spanned, isGrammarResult = false)
                     return@launch
                 }
 
@@ -183,7 +193,7 @@ class OverlayService : Service() {
                     TextDiffHighlighter.getHighlightedText(originalText, newText, isNightMode())
                 }
                 currentCorrectedText = newText
-                panelController?.showResult(originalText, spanned)
+                panelController?.showResult(originalText, spanned, isGrammarResult = false)
 
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -196,6 +206,35 @@ class OverlayService : Service() {
                         processTone(originalText, tone)
                     })
                 }
+            }
+        }
+    }
+
+    private fun restoreGrammarResult(originalText: String) {
+        val corrected = grammarCorrectedText ?: return
+        currentJob?.cancel()
+        currentCorrectedText = corrected
+        serviceScope.launch(Dispatchers.Default) {
+            val spanned = TextDiffHighlighter.getHighlightedText(originalText, corrected, isNightMode())
+            withContext(Dispatchers.Main) {
+                panelController?.showResult(originalText, spanned, isGrammarResult = true)
+            }
+        }
+    }
+
+    private fun processSmartReplies(originalText: String) {
+        currentJob?.cancel()
+        panelController?.showLoading()
+        currentJob = serviceScope.launch {
+            try {
+                val replies = grammarRepository.generateSmartReplies(originalText)
+                panelController?.showSmartReplies(replies)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                panelController?.showError("Error: ${e.message}", onRetry = {
+                    processSmartReplies(originalText)
+                })
             }
         }
     }
@@ -239,6 +278,7 @@ class OverlayService : Service() {
         val panel = panelController
         panelController = null
         currentCorrectedText = null
+        grammarCorrectedText = null
 
         // 2. Cancel coroutines. Any coroutine that resumes after this and tries
         //    panelController?.showXxx() will see null — safe no-op.
