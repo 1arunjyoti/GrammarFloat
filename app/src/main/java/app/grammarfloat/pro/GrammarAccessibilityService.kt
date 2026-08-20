@@ -63,7 +63,7 @@ class GrammarAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
 
     // Reuse a single Runnable to avoid allocation churn — events fire 100s/s.
-    private val visibilityUpdateRunnable = Runnable { updateTriggerVisibility() }
+    private val visibilityUpdateRunnable = Runnable { updateTriggerVisibilitySafely() }
 
     // Safety reset: if OverlayService is killed without broadcasting, unblock
     // the service automatically after AWAITING_TIMEOUT_MS.
@@ -92,24 +92,39 @@ class GrammarAccessibilityService : AccessibilityService() {
 
     private val replaceReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            // We got an answer — cancel the safety timeout
-            handler.removeCallbacks(awaitingTimeoutRunnable)
+            try {
+                // We got an answer — cancel the safety timeout
+                handler.removeCallbacks(awaitingTimeoutRunnable)
 
-            when (intent?.action) {
+                when (intent?.action) {
                 OverlayService.ACTION_REPLACE_TEXT -> {
                     val replacement = intent.getStringExtra(OverlayService.EXTRA_REPLACEMENT_TEXT)
                     if (!replacement.isNullOrEmpty()) {
                         val node = activeNodeInfo
+                        val selectionStart = intent.getIntExtra(OverlayService.EXTRA_SELECTION_START, -1)
+                        val selectionEnd = intent.getIntExtra(OverlayService.EXTRA_SELECTION_END, -1)
                         if (
                             node != null &&
                             node.refresh() &&
                             node.isSafeReplacementTarget() &&
                             !isBlockedPackage(foregroundPackageName)
                         ) {
+                            val currentText = node.text?.toString()
+                            val replacementText = if (
+                                currentText != null &&
+                                selectionStart >= 0 &&
+                                selectionEnd > selectionStart &&
+                                selectionEnd <= currentText.length
+                            ) {
+                                currentText.substring(0, selectionStart) + replacement +
+                                        currentText.substring(selectionEnd)
+                            } else {
+                                replacement
+                            }
                             val args = Bundle().apply {
                                 putCharSequence(
                                     AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
-                                    replacement
+                                    replacementText
                                 )
                             }
                             node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
@@ -124,7 +139,15 @@ class GrammarAccessibilityService : AccessibilityService() {
                 OverlayService.ACTION_CANCEL_TEXT -> {
                     isAwaitingReplacement = false
                     scheduleVisibilityUpdate()
+                    }
                 }
+            } catch (e: Exception) {
+                // A host app can invalidate an accessibility node while the
+                // result broadcast is being delivered. Do not kill the service.
+                android.util.Log.e(TAG, "Failed to handle replacement broadcast", e)
+                isAwaitingReplacement = false
+                recycleActiveNode()
+                scheduleVisibilityUpdate()
             }
         }
     }
@@ -164,29 +187,39 @@ class GrammarAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        foregroundPackageName = event.packageName?.toString() ?: foregroundPackageName
+        try {
+            foregroundPackageName = event.packageName?.toString() ?: foregroundPackageName
 
-        when (event.eventType) {
-            AccessibilityEvent.TYPE_VIEW_FOCUSED -> handleFocusEvent(event)
+            when (event.eventType) {
+                AccessibilityEvent.TYPE_VIEW_FOCUSED -> handleFocusEvent(event)
 
-            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
-            AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {
-                // event.source is a new pooled reference each call — recycle if we don't keep it.
-                val node = event.source
-                if (node != null && node.isEligibleInputNode()) {
-                    setActiveNode(node)
-                } else {
-                    node?.recycle()
-                    if (!isAwaitingReplacement) {
-                        recycleActiveNode()
+                AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {
+                    // event.source is a new pooled reference each call — recycle if we don't keep it.
+                    val node = event.source
+                    if (node != null && node.isEligibleInputNode()) {
+                        setActiveNode(node)
+                    } else {
+                        node?.recycle()
+                        if (!isAwaitingReplacement) {
+                            recycleActiveNode()
+                        }
                     }
                 }
+                // TYPE_WINDOW_STATE_CHANGED / TYPE_WINDOW_CONTENT_CHANGED:
+                // No node access needed — just let the debounced runnable re-evaluate visibility.
             }
-            // TYPE_WINDOW_STATE_CHANGED / TYPE_WINDOW_CONTENT_CHANGED:
-            // No node access needed — just let the debounced runnable re-evaluate visibility.
-        }
 
-        scheduleVisibilityUpdate()
+            scheduleVisibilityUpdate()
+        } catch (e: Exception) {
+            // Accessibility providers are third-party processes and can return
+            // stale or malformed nodes. Never let one event disable this service.
+            android.util.Log.e(TAG, "Failed to process accessibility event", e)
+            if (!isAwaitingReplacement) {
+                recycleActiveNode()
+            }
+            hideFloatingTrigger()
+        }
     }
 
     override fun onInterrupt() {
@@ -284,9 +317,7 @@ class GrammarAccessibilityService : AccessibilityService() {
             newNode.recycle()
             return
         }
-        if (!isAwaitingReplacement) {
-            activeNodeInfo?.recycle()
-        }
+        activeNodeInfo?.recycle()
         activeNodeInfo = newNode
     }
 
@@ -314,8 +345,17 @@ class GrammarAccessibilityService : AccessibilityService() {
     }
 
     private fun isSecuritySensitivePackage(packageName: String): Boolean {
-        return SECURITY_SENSITIVE_PACKAGES.contains(packageName) ||
-                SECURITY_SENSITIVE_PACKAGE_PREFIXES.any { packageName.startsWith(it) }
+        if (SECURITY_SENSITIVE_PACKAGES.contains(packageName) ||
+            SECURITY_SENSITIVE_PACKAGE_PREFIXES.any { packageName.startsWith(it) }
+        ) {
+            return true
+        }
+
+        // Financial and credential apps commonly use descriptive package names,
+        // but they are not all known at build time. Treat matching package
+        // segments as protected to avoid placing the trigger over them.
+        val packageSegments = packageName.lowercase().split('.')
+        return packageSegments.any { it in SECURITY_SENSITIVE_PACKAGE_SEGMENTS }
     }
 
     private fun AccessibilityNodeInfo.isSensitiveInputNode(): Boolean {
@@ -352,6 +392,15 @@ class GrammarAccessibilityService : AccessibilityService() {
             handler.post(visibilityUpdateRunnable)
         } else {
             handler.postDelayed(visibilityUpdateRunnable, DEBOUNCE_MS)
+        }
+    }
+
+    private fun updateTriggerVisibilitySafely() {
+        try {
+            updateTriggerVisibility()
+        } catch (e: Exception) {
+            android.util.Log.e(TAG, "Failed to update trigger visibility", e)
+            hideFloatingTrigger()
         }
     }
 
@@ -427,7 +476,7 @@ class GrammarAccessibilityService : AccessibilityService() {
         return WindowManager.LayoutParams(
             TRIGGER_SIZE_PX, TRIGGER_SIZE_PX,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
             else
                 @Suppress("DEPRECATION")
                 WindowManager.LayoutParams.TYPE_PHONE,
@@ -515,7 +564,7 @@ class GrammarAccessibilityService : AccessibilityService() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
             else
                 @Suppress("DEPRECATION")
                 WindowManager.LayoutParams.TYPE_PHONE,
@@ -723,6 +772,14 @@ class GrammarAccessibilityService : AccessibilityService() {
     }
 
     private fun showFloatingTrigger() {
+        // Re-check at the final overlay-creation boundary. Accessibility events
+        // can arrive out of order when the foreground app changes.
+        val activePackage = activeNodeInfo?.packageName?.toString()
+        if (isBlockedPackage(activePackage) || isBlockedPackage(foregroundPackageName)) {
+            hideFloatingTrigger()
+            return
+        }
+
         if (isTriggerVisible) return
         if (windowManager == null) return
 
@@ -800,6 +857,14 @@ class GrammarAccessibilityService : AccessibilityService() {
         val text = node.text?.toString()
         if (text.isNullOrBlank()) return
 
+        val selectionStart = node.textSelectionStart
+        val selectionEnd = node.textSelectionEnd
+        val hasSelection = selectionStart >= 0 &&
+                selectionEnd > selectionStart &&
+                selectionEnd <= text.length
+        val textToCheck = if (hasSelection) text.substring(selectionStart, selectionEnd) else text
+        if (textToCheck.isBlank()) return
+
         // Block node recycling until OverlayService responds.
         isAwaitingReplacement = true
 
@@ -808,7 +873,13 @@ class GrammarAccessibilityService : AccessibilityService() {
         handler.postDelayed(awaitingTimeoutRunnable, AWAITING_TIMEOUT_MS)
 
         val intent = Intent(this, OverlayService::class.java).apply {
-            putExtra(OverlayService.EXTRA_TEXT, text)
+            putExtra(OverlayService.EXTRA_TEXT, textToCheck)
+            putExtra(OverlayService.EXTRA_FROM_ACCESSIBILITY, true)
+            putExtra(OverlayService.EXTRA_SOURCE_PACKAGE, node.packageName?.toString())
+            if (hasSelection) {
+                putExtra(OverlayService.EXTRA_SELECTION_START, selectionStart)
+                putExtra(OverlayService.EXTRA_SELECTION_END, selectionEnd)
+            }
         }
 
         try {
@@ -877,6 +948,13 @@ class GrammarAccessibilityService : AccessibilityService() {
             "com.sofi",
             "com.discover",
             "com.americanexpress"
+        )
+        val SECURITY_SENSITIVE_PACKAGE_SEGMENTS = setOf(
+            "bank", "banking", "payment", "payments", "pay", "upi",
+            "wallet", "finance", "financial", "fintech", "credit",
+            "debit", "authenticator", "authentication", "auth", "otp",
+            "password", "passwords", "passkey", "credential", "credentials",
+            "2fa", "mfa", "secure"
         )
     }
 }

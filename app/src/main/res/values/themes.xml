@@ -12,6 +12,17 @@
         <item name="android:windowLightStatusBar">?attr/isLightTheme</item>
     </style>
 
+    <style name="Theme.GrammarFloat.ManualCheck" parent="Theme.GrammarFloat">
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowBackground">@drawable/bg_manual_check_window</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowMinWidthMajor">92%</item>
+        <item name="android:windowMinWidthMinor">92%</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowCloseOnTouchOutside">true</item>
+        <item name="android:windowAnimationStyle">@style/OverlayAnimation</item>
+    </style>
+
     <style name="OverlayAnimation">
         <item name="android:windowEnterAnimation">@anim/fade_scale_in</item>
         <item name="android:windowExitAnimation">@anim/fade_scale_out</item>

@@ -9,7 +9,9 @@ import android.text.TextUtils
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Toast
+import android.content.pm.PackageManager
 import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.graphics.toColorInt
 import androidx.core.net.toUri
 import app.grammarfloat.pro.api.ApiClientFactory
@@ -25,11 +27,31 @@ import kotlinx.coroutines.launch
 
 class SettingsActivity : AppCompatActivity() {
 
+    private companion object {
+        const val PREFS_NAME = "settings_preferences"
+        const val KEY_NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested"
+    }
+
     private lateinit var binding: ActivitySettingsBinding
     private lateinit var store: ApiKeyStore
     private lateinit var settingsStore: app.grammarfloat.pro.storage.SettingsStore
     private val providers = Provider.entries.toTypedArray()
     private val activityScope = CoroutineScope(Dispatchers.Main + Job())
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_NOTIFICATION_PERMISSION_REQUESTED, true)
+            .apply()
+        if (!granted) {
+            Toast.makeText(
+                this,
+                "Allow notifications to use the Quick Settings bubble.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,6 +69,7 @@ class SettingsActivity : AppCompatActivity() {
         setupLinks()
         setupSaveButton()
         setupAppearance()
+        requestNotificationPermissionIfNeeded()
 
         binding.btnHowToUse.setOnClickListener {
             app.grammarfloat.pro.ui.TutorialBottomSheetFragment().show(supportFragmentManager, "tutorial")
@@ -74,6 +97,18 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         loadSavedKey()
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) return
+
+        val preferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        if (preferences.getBoolean(KEY_NOTIFICATION_PERMISSION_REQUESTED, false)) return
+
+        notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
     }
 
     private fun setupAppearance() {

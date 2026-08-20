@@ -13,6 +13,9 @@
 
     <!-- Required: AI API call -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Required on Android 13+ for the manual checker bubble notification. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     
     <!-- Required: Prevent Android from killing the accessibility service -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -51,8 +54,11 @@
 
         <activity
             android:name=".ManualCheckActivity"
+            android:allowEmbedded="true"
+            android:documentLaunchMode="always"
             android:exported="false"
-            android:theme="@style/Theme.GrammarFloat"
+            android:resizeableActivity="true"
+            android:theme="@style/Theme.GrammarFloat.ManualCheck"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
@@ -60,6 +66,17 @@
             android:exported="false"
             android:label="Excluded Apps"
             android:theme="@style/Theme.GrammarFloat" />
+
+        <service
+            android:name=".GrammarCheckTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_edit"
+            android:label="@string/quick_settings_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <activity
             android:name=".ProcessTextActivity"
@@ -86,6 +103,15 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Used to display a grammar-checking overlay panel while processing selected text." />
+        </service>
+
+        <service
+            android:name=".ChatHeadService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Used to display the draggable manual grammar checker chat head." />
         </service>
 
         <service

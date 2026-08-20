@@ -1,9 +1,13 @@
 package app.grammarfloat.pro
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.view.inputmethod.InputMethodManager
+import android.view.Window
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -22,8 +26,15 @@ import android.text.Editable
 import android.text.TextWatcher
 import androidx.core.view.isVisible
 import androidx.core.graphics.toColorInt
+import androidx.core.content.ContextCompat
 
 class ManualCheckActivity : AppCompatActivity() {
+
+    private val closeWindowReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            if (intent?.action == ChatHeadService.ACTION_CLOSE_WINDOW) finish()
+        }
+    }
 
     private lateinit var grammarRepository: GrammarRepository
     
@@ -47,6 +58,18 @@ class ManualCheckActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_manual_check)
+        ContextCompat.registerReceiver(
+            this,
+            closeWindowReceiver,
+            IntentFilter(ChatHeadService.ACTION_CLOSE_WINDOW),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+
+        // The manual checker is launched from the chat head as a floating window.
+        window.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.78f).toInt()
+        )
 
         grammarRepository = GrammarRepository(applicationContext)
 
@@ -179,6 +202,28 @@ class ManualCheckActivity : AppCompatActivity() {
         layoutToneChips.visibility = View.GONE
         findViewById<MaterialButton>(R.id.btnAdjustTone).icon =
             getDrawable(R.drawable.ic_expand_more)
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(closeWindowReceiver)
+        sendBroadcast(Intent(ChatHeadService.ACTION_WINDOW_CLOSED).setPackage(packageName))
+        super.onDestroy()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            window.decorView.post {
+                val location = IntArray(2)
+                window.decorView.getLocationOnScreen(location)
+                sendBroadcast(Intent(ChatHeadService.ACTION_WINDOW_BOUNDS).apply {
+                    setPackage(packageName)
+                    putExtra(ChatHeadService.EXTRA_WINDOW_X, location[0])
+                    putExtra(ChatHeadService.EXTRA_WINDOW_Y, location[1])
+                    putExtra(ChatHeadService.EXTRA_WINDOW_WIDTH, window.decorView.width)
+                })
+            }
+        }
     }
 
 

@@ -33,6 +33,10 @@ class OverlayService : Service() {
     private var currentCorrectedText: String? = null
     private var grammarCorrectedText: String? = null
     private var isMockTest = false
+    private var sourcePackage: String? = null
+    private var fromAccessibility = false
+    private var selectionStart = -1
+    private var selectionEnd = -1
     private lateinit var grammarRepository: GrammarRepository
 
     // The companion object with constants has been moved to the bottom of the file.
@@ -45,6 +49,10 @@ class OverlayService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val text = intent?.getStringExtra(EXTRA_TEXT)
         isMockTest = intent?.getBooleanExtra(EXTRA_IS_MOCK_TEST, false) ?: false
+        fromAccessibility = intent?.getBooleanExtra(EXTRA_FROM_ACCESSIBILITY, false) ?: false
+        sourcePackage = intent?.getStringExtra(EXTRA_SOURCE_PACKAGE)
+        selectionStart = intent?.getIntExtra(EXTRA_SELECTION_START, -1) ?: -1
+        selectionEnd = intent?.getIntExtra(EXTRA_SELECTION_END, -1) ?: -1
 
         // Must call startForeground immediately (within 5s of start on Android 8+).
         if (Build.VERSION.SDK_INT >= 34) {
@@ -61,11 +69,21 @@ class OverlayService : Service() {
             return START_NOT_STICKY
         }
 
+        if (fromAccessibility && isProtectedPackage(sourcePackage)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         showPanel(text)
         return START_NOT_STICKY
     }
 
     private fun showPanel(originalText: String) {
+        if (fromAccessibility && isProtectedPackage(sourcePackage)) {
+            stopSelf()
+            return
+        }
+
         // Cancel any in-flight API call from a previous invocation.
         currentJob?.cancel()
         currentCorrectedText = null
@@ -97,6 +115,10 @@ class OverlayService : Service() {
             val broadcastIntent = Intent(ACTION_REPLACE_TEXT).apply {
                 setPackage(packageName)
                 putExtra(EXTRA_REPLACEMENT_TEXT, correctedText)
+                if (fromAccessibility) {
+                    putExtra(EXTRA_SELECTION_START, selectionStart)
+                    putExtra(EXTRA_SELECTION_END, selectionEnd)
+                }
             }
             sendBroadcast(broadcastIntent)
             controller.hide()
@@ -132,6 +154,11 @@ class OverlayService : Service() {
         currentJob?.cancel()
         currentJob = serviceScope.launch {
             try {
+                if (fromAccessibility && isProtectedPackage(sourcePackage)) {
+                    stopSelf()
+                    return@launch
+                }
+
                 if (isMockTest) {
                     kotlinx.coroutines.delay(500)
                     val corrected = MOCK_LONG_TEXT
@@ -177,6 +204,11 @@ class OverlayService : Service() {
         panelController?.showLoading()
         currentJob = serviceScope.launch {
             try {
+                if (fromAccessibility && isProtectedPackage(sourcePackage)) {
+                    stopSelf()
+                    return@launch
+                }
+
                 if (isMockTest) {
                     kotlinx.coroutines.delay(500)
                     val newText = "[Tone: $tone]\n$MOCK_LONG_TEXT"
@@ -227,6 +259,11 @@ class OverlayService : Service() {
         panelController?.showLoading()
         currentJob = serviceScope.launch {
             try {
+                if (fromAccessibility && isProtectedPackage(sourcePackage)) {
+                    stopSelf()
+                    return@launch
+                }
+
                 val replies = grammarRepository.generateSmartReplies(originalText)
                 panelController?.showSmartReplies(replies)
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -244,6 +281,11 @@ class OverlayService : Service() {
         currentJob?.cancel()
         currentJob = serviceScope.launch {
             try {
+                if (fromAccessibility && isProtectedPackage(sourcePackage)) {
+                    stopSelf()
+                    return@launch
+                }
+
                 if (isMockTest) {
                     kotlinx.coroutines.delay(500)
                     panelController?.showExplanation(MOCK_EXPLANATION)
@@ -299,6 +341,14 @@ class OverlayService : Service() {
         sendBroadcast(Intent(ACTION_CANCEL_TEXT).apply { setPackage(packageName) })
     }
 
+    private fun isProtectedPackage(packageName: String?): Boolean {
+        if (packageName.isNullOrBlank()) return false
+        val normalized = packageName.lowercase()
+        return PROTECTED_PACKAGES.contains(normalized) ||
+                PROTECTED_PACKAGE_PREFIXES.any { normalized.startsWith(it) } ||
+                normalized.split('.').any { it in PROTECTED_PACKAGE_SEGMENTS }
+    }
+
     private fun isNightMode(): Boolean {
         val uiMode = resources.configuration.uiMode and
                 android.content.res.Configuration.UI_MODE_NIGHT_MASK
@@ -330,6 +380,34 @@ class OverlayService : Service() {
         const val EXTRA_REPLACEMENT_TEXT = "EXTRA_REPLACEMENT_TEXT"
         const val EXTRA_IS_MOCK_TEST = "EXTRA_IS_MOCK_TEST"
         const val EXTRA_TEXT = "EXTRA_TEXT"
+        const val EXTRA_FROM_ACCESSIBILITY = "EXTRA_FROM_ACCESSIBILITY"
+        const val EXTRA_SOURCE_PACKAGE = "EXTRA_SOURCE_PACKAGE"
+        const val EXTRA_SELECTION_START = "EXTRA_SELECTION_START"
+        const val EXTRA_SELECTION_END = "EXTRA_SELECTION_END"
+
+        private val PROTECTED_PACKAGES = setOf(
+            "com.google.android.apps.authenticator2",
+            "com.microsoft.msa.authenticator",
+            "com.authy.authy",
+            "com.paypal.android.p2pmobile",
+            "com.venmo",
+            "com.coinbase.android",
+            "com.binance.dev",
+            "com.robinhood.android",
+            "in.org.npci.upiapp"
+        )
+        private val PROTECTED_PACKAGE_PREFIXES = listOf(
+            "com.chase", "com.bankofamerica", "com.wellsfargo", "com.citi",
+            "com.capitalone", "com.usaa", "com.ally", "com.sofi",
+            "com.discover", "com.americanexpress"
+        )
+        private val PROTECTED_PACKAGE_SEGMENTS = setOf(
+            "bank", "banking", "payment", "payments", "pay", "upi",
+            "wallet", "finance", "financial", "fintech", "credit", "debit",
+            "authenticator", "authentication", "auth", "otp", "password",
+            "passwords", "passkey", "credential", "credentials", "2fa", "mfa",
+            "secure"
+        )
 
         private const val TAG = "OverlayService"
         private const val NOTIFICATION_ID = 1

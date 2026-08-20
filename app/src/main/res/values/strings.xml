@@ -55,6 +55,10 @@
     
     <!-- Accessibility / Seamless Mode -->
     <string name="accessibility_service_description">GrammarFloat seamless mode. Displays a floating button when typing to quickly check grammar.</string>
+    <string name="quick_settings_tile_label">Check Grammar</string>
+    <string name="quick_settings_bubble_text">Tap to check text</string>
+    <string name="quick_settings_bubble_channel">Manual Grammar Checker</string>
+    <string name="quick_settings_bubble_person">Grammar checker</string>
     <string name="seamless_mode_title">Seamless Mode (Accessibility)</string>
     <string name="seamless_mode_desc">Adds a floating trigger on the screen for a seamless grammar check without selecting text manually. Requires Accessibility permission.</string>
     <string name="seamless_mode_info">Note: The normal text selection mode/Check grammar option might not work in every app. To ensure it works everywhere, please enable the Seamless Mode feature.</string>
@@ -103,6 +107,8 @@
     <string name="tutorial_step3_desc">To power the AI, you must add an API key from Anthropic, OpenAI, or Google Gemini in the settings below.</string>
     <string name="tutorial_step4_title">4. Custom Models (Optional)</string>
     <string name="tutorial_step4_desc">You can enter a model ID provided by the selected provider in the settings. To reset to the default model, simply clear the model text field and tap Verify again.</string>
+    <string name="tutorial_step5_title">5. Activate and Use Chat Head</string>
+    <string name="tutorial_step5_desc">Add the \'Check Grammar\' Quick Settings tile to your device\'s Quick Settings panel. Tap the tile to show the chat head. Then tap the chat head to open the floating window for manual grammar checking.</string>
     <string name="got_it">Got it</string>
 
     <!-- Dismiss Floating Button -->
