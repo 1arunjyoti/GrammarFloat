@@ -1,7 +1,7 @@
 # GrammarFloat - AI-Powered Grammar Correction and Text Enhancement for Android
 
-|                        App Screen 1                         |                         App Screen 2                         |                       Options Screen                         |                         Overlay                          |
-|:-----------------------------------------------------------:|:------------------------------------------------------------:|:------------------------------------------------------------:|:--------------------------------------------------------:|
+|                        App Screen 1                         |                         App Screen 2                         |                         Options Screen                          |                         Overlay                          |
+|:-----------------------------------------------------------:|:------------------------------------------------------------:|:---------------------------------------------------------------:|:--------------------------------------------------------:|
 | <img src="assets/screenshots/app_screen.png" height="400"/> | <img src="assets/screenshots/app_screen2.png" height="400"/> | <img src="assets/screenshots/options_screen.png" height="400"/> | <img src="assets/screenshots/overlay.png" height="400"/> |
 
 ## Project Description
@@ -11,7 +11,7 @@ GrammarFloat is a native Android application that enhances the system-wide text 
 The application offers powerful AI-driven text enhancements:
 - **Grammar Correction:** Instantly checks and suggests grammatical corrections.
 - **Explain Correction:** Provides detailed explanations of why specific grammatical changes were made.
-- **Tone Adjustment:** Allows users to dynamically change the tone of their text to suit different contexts (e.g., professional, casual, confident).
+- **Writing Tools:** Allows users to dynamically change the tone of their text to suit different contexts (e.g., professional, casual, confident).
 
 ### Key Features
 - **Zero Context Switching:** The original app remains visible and interactive behind the floating overlay.
@@ -19,6 +19,7 @@ The application offers powerful AI-driven text enhancements:
 - **Floating Button Integration:** An optional floating button powered by an accessibility service for a more seamless and continuous experience.
 - **App Exclusion:** Customize which apps should hide the floating button.
 - **Manual Check:** Perform manual grammar checks directly within the main application.
+- **Quick Settings Tile:** Perform manual grammar checks directly from the Quick Settings panel on a floating window without opening the app.
 - **Material 3 Design:** A fully redesigned user interface following Google's Material 3 Expressive guidelines.
 - **Privacy-First:** User API keys are stored locally using encrypted storage. The app communicates directly with AI providers without any intermediary backend servers.
 - **Provider Choice:** Supports multiple major AI providers (Anthropic, OpenAI, Gemini) so users can choose their preferred model.
@@ -26,7 +27,7 @@ The application offers powerful AI-driven text enhancements:
 ## Tech Requirements
 
 - **Language:** Kotlin (Java 17 compatibility)
-- **Minimum SDK:** API 24 (Android 7.0)
+- **Minimum SDK:** API 26 (Android 8.0)
 - **Target & Compile SDK:** API 36
 - **Build System:** Gradle (Kotlin DSL `.kts`)
 - **UI Toolkit:** XML Views + ViewBinding
@@ -107,6 +108,71 @@ Since GrammarFloat is not currently available on the Google Play Store, you must
 
 - **Adding New AI Providers:** To add a new provider, create a new class implementing the `ApiClient` interface in the `api` package, add the provider to the `Provider` enum, and update the `ApiClientFactory` and `SettingsActivity` UI.
 - **Handling Android Updates:** Pay close attention to background service and window overlay restrictions in future Android versions.
+
+## Permissions
+
+| Permission                             | Purpose                                                                    |
+|----------------------------------------|----------------------------------------------------------------------------|
+| `SYSTEM_ALERT_WINDOW`                  | Draw floating overlay panel on top of other apps                           |
+| `FOREGROUND_SERVICE`                   | Keep OverlayService alive during AI API calls                              |
+| `FOREGROUND_SERVICE_SPECIAL_USE`       | Required on Android 14+ for foreground service type declaration            |
+| `INTERNET`                             | Communicate directly with AI providers (Anthropic, OpenAI, Gemini)         |
+| `POST_NOTIFICATIONS`                   | Show manual checker bubble notification (Android 13+)                      |
+| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Prevent Android from killing the accessibility service                     |
+| `BIND_ACCESSIBILITY_SERVICE`           | System permission for the optional accessibility service (floating button) |
+| `BIND_QUICK_SETTINGS_TILE`             | System permission for the Quick Settings tile                              |
+
+## Known Issues / Limitations
+
+- **Banking / Sensitive Apps May Fail to Launch:** Having the GrammarFloat accessibility service enabled can prevent certain banking apps, password managers, and other high-security apps from opening. These apps detect active accessibility services and block launch as a security measure. Workaround: Disable the GrammarFloat accessibility service in Android Settings → Accessibility before using such apps, or add them to the exclusion list (though exclusion may not prevent the launch block on all apps).
+- **Accessibility Service Conflicts:** Enabling the GrammarFloat accessibility service may interfere with other accessibility services (e.g., screen readers, automation apps). Disable if you experience issues.
+- **Android Version Restrictions:**
+  - `SYSTEM_ALERT_WINDOW` permission must be granted manually on Android 6.0+.
+  - `FOREGROUND_SERVICE_SPECIAL_USE` requires Android 14+.
+- **API Key Management:** Users must provide their own API keys for AI providers. Keys are stored locally encrypted but are transmitted to the respective AI provider during requests.
+- **No Offline Mode:** All grammar checking requires an active internet connection to reach AI provider APIs.
+
+## Privacy Policy
+
+GrammarFloat is designed with privacy as a core principle:
+
+- **No Data Collection:** The app does not collect, store, or transmit any personal data, usage analytics, or crash reports to any third party (including the developer).
+- **Local API Key Storage:** Your AI provider API keys are stored locally on your device using Android's encrypted `EncryptedSharedPreferences`. They never leave your device except when making direct API calls to your chosen provider.
+- **Direct AI Communication:** Text you send for grammar checking is transmitted **directly from your device** to the AI provider you selected (Anthropic, OpenAI, or Google Gemini). The developer has no access to this data.
+- **No Intermediary Servers:** There are no backend servers, proxies, or logging infrastructure operated by the developer.
+- **Permissions:** The app requests only the permissions strictly required for its functionality (overlay, accessibility, internet, notifications). See the [Permissions](#permissions) section for details.
+- **Open Source:** The full source code is available for audit. You can verify the privacy claims by inspecting the code.
+
+**Data Shared with AI Providers:** When you use grammar correction, explanation, or tone adjustment features, the selected text and your prompt are sent to the configured AI provider's API.
+
+See [SECURITY.md](SECURITY.md) for vulnerability reporting guidelines.
+
+## Reporting Issues / Feature Requests
+
+For **functional bugs**, **feature requests**, or **general questions**, use [GitHub Issues](https://github.com/1arunjyoti/GrammarFloat/issues):
+
+1. Search existing issues first to avoid duplicates
+2. Click "New Issue"
+3. Choose the appropriate template (Bug Report, Feature Request, or Question)
+4. Provide:
+   - **Device/OS**: Android version, device model
+   - **App Version**: Git commit hash or build date
+   - **Steps to Reproduce**: Clear, minimal steps
+   - **Expected vs Actual Behavior**
+   - **Logs**: `adb logcat` output if relevant (filter: `GrammarFloat` or package name)
+   - **Screenshots/Video**: If applicable
+
+**Do not** use Issues for security vulnerabilities — see [SECURITY.md](SECURITY.md).
+
+## Contributing
+
+Pull requests are welcome! Please:
+1. Fork the repo
+2. Create a feature branch (`git checkout -b feature/your-feature`)
+3. Follow existing code style (Kotlin, XML, Gradle KTS)
+4. Write tests for new functionality
+5. Ensure `./gradlew testDebugUnitTest` and `./gradlew connectedAndroidTest` pass
+6. Submit a PR with a clear description
 
 ## Useful and Important Commands
 

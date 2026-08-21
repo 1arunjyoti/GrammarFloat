@@ -26,8 +26,6 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
-    
-
 
     <application
         android:name=".GrammarFloatApp"
@@ -54,10 +52,11 @@
 
         <activity
             android:name=".ManualCheckActivity"
-            android:allowEmbedded="true"
-            android:documentLaunchMode="always"
+            android:excludeFromRecents="true"
             android:exported="false"
+            android:launchMode="singleTask"
             android:resizeableActivity="true"
+            android:taskAffinity=""
             android:theme="@style/Theme.GrammarFloat.ManualCheck"
             android:windowSoftInputMode="adjustResize" />
 
@@ -80,6 +79,7 @@
 
         <activity
             android:name=".ProcessTextActivity"
+            android:excludeFromRecents="true"
             android:exported="true"
             android:theme="@style/Theme.ProcessText"
             android:launchMode="singleTop"
