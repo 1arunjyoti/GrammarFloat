@@ -102,7 +102,7 @@ Since GrammarFloat is not currently available on the Google Play Store, you must
    - Use the extra tools in the panel to ask for an **Explanation** or to **Adjust Tone**.
    - Tap outside the panel or the close button to dismiss it.
 4. **App Exclusions:** If the floating button gets in the way in certain apps, use the **Excluded Apps** menu in the main application to disable the button for those specific applications.
-5. Model ID: The app allows you to select different AI models from your chosen provider. You can change the model by entering the model id provided by the selected provider in the settings.
+5. **Model ID:** The app allows you to select different AI models from your chosen provider. You can change the model by entering the model id provided by the selected provider in the settings.
 
 ## How to Maintain the Project
 
