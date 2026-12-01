@@ -140,13 +140,13 @@ jobs:
           restore-keys: |
             gradle-jdks-${{ runner.os }}-
 
-      # compileSdkMinor = 1 maps to platforms;android-37.1. Build-tools are
-      # installed explicitly so apksigner/aapt2 are available for verification
-      # instead of relying on AGP's auto-download.
+      # compileSdkMinor = 1 maps to platforms;android-37.1. AGP auto-downloads
+      # its exact required build-tools version during the build, which Verify APK
+      # then picks up from $ANDROID_SDK_ROOT/build-tools.
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'tools platform-tools platforms;android-37.1 build-tools;37.0.0'
+          packages: 'platform-tools platforms;android-37.1'
 
       # Fails in seconds if a secret is missing or the keystore does not match,
       # instead of after the whole build. PKCS12 stores ignore a separate key
@@ -170,7 +170,7 @@ jobs:
             exit 1
           fi
 
-          ( umask 077; printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key_store" )
+          ( umask 077; printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$key_store" )
 
           if ! keytool -list -keystore "$key_store" \
               -storepass "$RELEASE_STORE_PASSWORD" \
@@ -194,13 +194,18 @@ jobs:
               exit 1
             fi
           done
-          ( umask 077; cat > local.properties <<EOF
-          sdk.dir=${ANDROID_SDK_ROOT:-$ANDROID_HOME}
-          RELEASE_STORE_FILE=${RUNNER_TEMP}/release.jks
-          RELEASE_STORE_PASSWORD=${RELEASE_STORE_PASSWORD}
-          RELEASE_KEY_ALIAS=${RELEASE_KEY_ALIAS}
-          RELEASE_KEY_PASSWORD=${RELEASE_KEY_PASSWORD}
-          EOF
+          sdk_dir="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          store_file="${RUNNER_TEMP}/release.jks"
+          # Escape backslashes for java.util.Properties.load().
+          (
+            umask 077
+            {
+              printf 'sdk.dir=%s\n' "${sdk_dir//\\/\\\\}"
+              printf 'RELEASE_STORE_FILE=%s\n' "${store_file//\\/\\\\}"
+              printf 'RELEASE_STORE_PASSWORD=%s\n' "${RELEASE_STORE_PASSWORD//\\/\\\\}"
+              printf 'RELEASE_KEY_ALIAS=%s\n' "${RELEASE_KEY_ALIAS//\\/\\\\}"
+              printf 'RELEASE_KEY_PASSWORD=%s\n' "${RELEASE_KEY_PASSWORD//\\/\\\\}"
+            } > local.properties
           )
 
       - name: Build release APK
