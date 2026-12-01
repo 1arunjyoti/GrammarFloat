@@ -27,12 +27,15 @@ android {
     }
     namespace = "app.grammarfloat.pro"
     compileSdk = 37
+    // Compose 1.13.x AAR metadata requires minCompileMinorSdk=1 (API 37.1).
+    compileSdkMinor = 1
     defaultConfig {
         applicationId = "app.grammarfloat.pro"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "2.5.7"
+        // Overridable from CI: ./gradlew assembleRelease -PversionName=2.6.0 -PversionCode=2006000
+        versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 2005009
+        versionName = (project.findProperty("versionName") as String?) ?: "2.5.9"
     }
 
     buildTypes {
@@ -55,10 +58,6 @@ android {
       buildConfig = false
       viewBinding = true
       compose = true
-    }
-
-    composeOptions {
-      kotlinCompilerExtensionVersion = "1.5.15"
     }
 
     packaging {
@@ -95,12 +94,11 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
 
     // Compose UI
-    implementation(platform("androidx.compose:compose-bom:2025.06.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.activity:activity-compose:1.13.0")
 
     // Local tests
     testImplementation(libs.junit)
@@ -111,7 +109,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.espresso.core)
-    androidTestImplementation(platform("androidx.compose:compose-bom:2025.06.00"))
+    androidTestImplementation(platform("androidx.compose:compose-bom:2026.11.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

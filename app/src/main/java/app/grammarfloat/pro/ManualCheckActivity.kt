@@ -7,6 +7,8 @@ import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.view.Window
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.IntentFilter
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -23,6 +25,8 @@ import com.google.android.material.textfield.TextInputEditText
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import android.text.Editable
+import android.text.Selection
+import android.text.Spannable
 import android.text.TextWatcher
 import androidx.core.view.isVisible
 import androidx.core.graphics.toColorInt
@@ -45,8 +49,9 @@ class ManualCheckActivity : AppCompatActivity() {
     private lateinit var layoutExplanation: LinearLayout
     private lateinit var layoutToneChips: View
     private lateinit var layoutSmartReplies: View
+    private lateinit var layoutSelectionActions: View
     
-    private lateinit var tvCorrectedText: TextView
+    private lateinit var tvCorrectedText: app.grammarfloat.pro.ui.SelectionAwareTextView
     private lateinit var tvErrorMessage: TextView
     private lateinit var tvExplanation: TextView
     private lateinit var progressExplanation: ProgressBar
@@ -94,6 +99,7 @@ class ManualCheckActivity : AppCompatActivity() {
         val btnCheckGrammar: MaterialButton = findViewById(R.id.btnCheckGrammar)
         val btnWhy: MaterialButton = findViewById(R.id.btnWhy)
         val btnAdjustTone: MaterialButton = findViewById(R.id.btnAdjustTone)
+        val btnCopy: MaterialButton = findViewById(R.id.btnCopy)
         val btnReplace: MaterialButton = findViewById(R.id.btnReplace)
         
         val chipProfessional: Chip = findViewById(R.id.chipProfessional)
@@ -106,6 +112,9 @@ class ManualCheckActivity : AppCompatActivity() {
         val chipOldEnglish: Chip = findViewById(R.id.chipOldEnglish)
         val chipSmartReply: Chip = findViewById(R.id.chipSmartReply)
         layoutSmartReplies = findViewById(R.id.layoutSmartReplies)
+        layoutSelectionActions = findViewById(R.id.layoutSelectionActions)
+        val btnSelectionAll: MaterialButton = findViewById(R.id.btnSelectionAll)
+        val btnSelectionCopy: MaterialButton = findViewById(R.id.btnSelectionCopy)
         replyButtons = listOf(
             findViewById(R.id.btnReplyOne), findViewById(R.id.btnReplyTwo), findViewById(R.id.btnReplyThree)
         )
@@ -128,6 +137,8 @@ class ManualCheckActivity : AppCompatActivity() {
                 if (layoutResult.isVisible || layoutError.isVisible) {
                     layoutResult.visibility = View.GONE
                     layoutError.visibility = View.GONE
+                    layoutSelectionActions.visibility = View.GONE
+                    currentCorrectedText = null
                 }
             }
             override fun afterTextChanged(s: Editable?) {}
@@ -156,6 +167,29 @@ class ManualCheckActivity : AppCompatActivity() {
             )
         }
         
+        btnCopy.setOnClickListener {
+            val text = currentCorrectedText ?: return@setOnClickListener
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("Corrected Text", text))
+            Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+        }
+
+        // Show the fallback Copy / Select all row only while text is selected.
+        tvCorrectedText.onSelectionChangedListener = { hasSelection ->
+            layoutSelectionActions.visibility =
+                if (hasSelection) View.VISIBLE else View.GONE
+        }
+
+        btnSelectionAll.setOnClickListener {
+            val text = tvCorrectedText.text
+            if (text is Spannable) {
+                Selection.setSelection(text, 0, text.length)
+                tvCorrectedText.invalidate()
+            }
+        }
+
+        btnSelectionCopy.setOnClickListener { copySelectedText() }
+
         btnReplace.setOnClickListener {
             val text = currentCorrectedText ?: return@setOnClickListener
             etInputText.setText(text)
@@ -197,6 +231,12 @@ class ManualCheckActivity : AppCompatActivity() {
         val isNightMode = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
         tvCorrectedText.text = app.grammarfloat.pro.ui.TextDiffHighlighter.getHighlightedText(original, corrected, isNightMode)
         tvCorrectedText.visibility = View.VISIBLE
+        // See OverlayPanelController.showResult: re-apply selection flags after
+        // setText so long-press selection is not disabled by the constructor.
+        tvCorrectedText.setTextIsSelectable(true)
+        tvCorrectedText.isClickable = true
+        tvCorrectedText.isLongClickable = true
+        layoutSelectionActions.visibility = View.GONE
         layoutSmartReplies.visibility = View.GONE
         layoutExplanation.visibility = View.GONE
         layoutToneChips.visibility = View.GONE
@@ -232,6 +272,27 @@ class ManualCheckActivity : AppCompatActivity() {
         layoutResult.visibility = View.GONE
         layoutError.visibility = View.VISIBLE
         tvErrorMessage.text = message
+    }
+
+    /**
+     * Copies the current text selection, or the whole corrected text when
+     * nothing is selected. Used by the custom selection toolbar.
+     */
+    private fun copySelectedText() {
+        val text = tvCorrectedText.text ?: return
+        val start = tvCorrectedText.selectionStart
+        val end = tvCorrectedText.selectionEnd
+        val selected = if (start in 0 until end && end <= text.length) {
+            text.subSequence(start, end).toString()
+        } else {
+            text.toString()
+        }
+        if (selected.isBlank()) return
+
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Corrected Text", selected))
+        Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+        layoutSelectionActions.visibility = View.GONE
     }
 
     private fun processText(originalText: String) {
@@ -278,10 +339,12 @@ class ManualCheckActivity : AppCompatActivity() {
         currentJob = lifecycleScope.launch {
             try {
                 val replies = grammarRepository.generateSmartReplies(message)
+                currentCorrectedText = null
                 layoutLoading.visibility = View.GONE
                 layoutError.visibility = View.GONE
                 layoutResult.visibility = View.VISIBLE
                 tvCorrectedText.visibility = View.GONE
+                layoutSelectionActions.visibility = View.GONE
                 layoutSmartReplies.visibility = View.VISIBLE
                 replyButtons.zip(replies).forEach { (button, reply) -> button.text = reply }
             } catch (e: kotlinx.coroutines.CancellationException) {

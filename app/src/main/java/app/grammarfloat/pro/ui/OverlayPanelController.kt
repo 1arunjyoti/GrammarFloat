@@ -3,10 +3,14 @@ package app.grammarfloat.pro.ui
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
+import android.text.Selection
+import android.text.Spannable
 import android.text.SpannableString
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
@@ -18,6 +22,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
+import android.widget.Toast
 import androidx.core.view.isVisible
 import app.grammarfloat.pro.R
 import app.grammarfloat.pro.databinding.OverlayPanelBinding
@@ -103,6 +108,26 @@ class OverlayPanelController(context: Context) {
 
         binding.btnCopy.setOnClickListener {
             onCopy?.invoke(binding.tvCorrectedText.text.toString())
+        }
+
+        // The platform selection toolbar cannot be created in an overlay window,
+        // so the custom Copy / Select all row is shown only while text is
+        // actually selected and hidden as soon as the selection is cleared.
+        binding.tvCorrectedText.onSelectionChangedListener = { hasSelection ->
+            binding.layoutSelectionActions.visibility =
+                if (hasSelection) View.VISIBLE else View.GONE
+        }
+
+        binding.btnSelectionAll.setOnClickListener {
+            val text = binding.tvCorrectedText.text
+            if (text is Spannable) {
+                Selection.setSelection(text, 0, text.length)
+                binding.tvCorrectedText.invalidate()
+            }
+        }
+
+        binding.btnSelectionCopy.setOnClickListener {
+            copySelectedText()
         }
 
         binding.btnReplace.setOnClickListener {
@@ -224,6 +249,8 @@ class OverlayPanelController(context: Context) {
         swipeAnimator?.cancel()
         swipeAnimator = null
 
+        binding.layoutSelectionActions.visibility = View.GONE
+
         // Reclaim VelocityTracker if the service is killed mid-gesture.
         velocityTracker?.recycle()
         velocityTracker = null
@@ -275,6 +302,13 @@ class OverlayPanelController(context: Context) {
         binding.tvOriginalText.text = originalText
         binding.tvCorrectedText.visibility = View.VISIBLE
         binding.tvCorrectedText.text = correctedSpan
+        // TextView's constructor applies textIsSelectable before the View
+        // clickable/longClickable attributes, which can reset them to false and
+        // silently disable long-press selection. Re-apply after setText.
+        binding.tvCorrectedText.setTextIsSelectable(true)
+        binding.tvCorrectedText.isClickable = true
+        binding.tvCorrectedText.isLongClickable = true
+        binding.layoutSelectionActions.visibility = View.GONE
         binding.layoutSmartReplies.visibility = View.GONE
 
         binding.tvOriginalText.maxLines = 3
@@ -292,6 +326,7 @@ class OverlayPanelController(context: Context) {
         binding.layoutResult.visibility = View.VISIBLE
         binding.layoutError.visibility = View.GONE
         binding.tvCorrectedText.visibility = View.GONE
+        binding.layoutSelectionActions.visibility = View.GONE
         binding.layoutExplanation.visibility = View.GONE
         binding.layoutSmartReplies.visibility = View.VISIBLE
         listOf(binding.btnReplyOne, binding.btnReplyTwo, binding.btnReplyThree)
@@ -319,6 +354,28 @@ class OverlayPanelController(context: Context) {
         binding.layoutError.visibility = View.VISIBLE
         binding.tvErrorMessage.text = message
         binding.btnRetry.setOnClickListener { onRetry() }
+    }
+
+    /**
+     * Copies the current text selection, or the whole corrected text when
+     * nothing is selected. Used by the custom selection toolbar because the
+     * platform FloatingActionMode is unavailable in overlay windows.
+     */
+    private fun copySelectedText() {
+        val text = binding.tvCorrectedText.text ?: return
+        val start = binding.tvCorrectedText.selectionStart
+        val end = binding.tvCorrectedText.selectionEnd
+        val selected = if (start in 0 until end && end <= text.length) {
+            text.subSequence(start, end).toString()
+        } else {
+            text.toString()
+        }
+        if (selected.isBlank()) return
+
+        val clipboard = themedContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Corrected Text", selected))
+        Toast.makeText(themedContext, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+        binding.layoutSelectionActions.visibility = View.GONE
     }
 
     // ────────────────────────────────────────────────────────────────────────
@@ -424,16 +481,23 @@ class OverlayPanelController(context: Context) {
     private fun setupOutsideTouchDismiss() {
         binding.root.setOnTouchListener { _, event ->
             if (event.action == MotionEvent.ACTION_OUTSIDE) {
-                hide()
-                onClose?.invoke()
-                true
+                // The selection toolbar is a separate window, so tapping it can
+                // surface as ACTION_OUTSIDE here. Don't dismiss the panel while
+                // the user is selecting corrected text, or Copy/Select all
+                // would close the result before the action runs.
+                if (binding.tvCorrectedText.isVisible && binding.tvCorrectedText.hasSelection()) {
+                    false
+                } else {
+                    hide()
+                    onClose?.invoke()
+                    true
+                }
             } else {
                 false
             }
         }
         // NOTE: We intentionally do NOT set a KEYCODE_BACK listener here.
-        // The window params use FLAG_NOT_FOCUSABLE which prevents key events
-        // from reaching this window entirely — such a listener would be dead code.
+        // The panel is a non-modal overlay; back is handled by the app underneath.
     }
 
     // ────────────────────────────────────────────────────────────────────────

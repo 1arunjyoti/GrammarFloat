@@ -125,4 +125,36 @@ class ApiKeyStore(context: Context) {
     fun clearModelId(provider: Provider) {
         prefs.edit { remove("model_id_${provider.name}") }
     }
+
+    // Base URL storage — only meaningful for OpenAI-compatible endpoints.
+    fun getBaseUrl(provider: Provider): String? {
+        return prefs.getString("base_url_${provider.name}", null)?.trim()?.ifBlank { null }
+    }
+
+    fun setBaseUrl(provider: Provider, baseUrl: String) {
+        val trimmed = baseUrl.trim()
+        if (trimmed.isNotBlank()) {
+            prefs.edit { putString("base_url_${provider.name}", trimmed) }
+        }
+    }
+
+    fun clearBaseUrl(provider: Provider) {
+        prefs.edit { remove("base_url_${provider.name}") }
+    }
+
+    // Reasoning effort storage — only meaningful for OpenAI-compatible endpoints.
+    fun getReasoningEffort(provider: Provider): String? {
+        return prefs.getString("reasoning_effort_${provider.name}", null)?.trim()?.ifBlank { null }
+    }
+
+    fun setReasoningEffort(provider: Provider, effort: String) {
+        val trimmed = effort.trim()
+        if (trimmed.isNotBlank()) {
+            prefs.edit { putString("reasoning_effort_${provider.name}", trimmed) }
+        }
+    }
+
+    fun clearReasoningEffort(provider: Provider) {
+        prefs.edit { remove("reasoning_effort_${provider.name}") }
+    }
 }

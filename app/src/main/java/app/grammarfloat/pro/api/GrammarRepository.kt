@@ -50,34 +50,48 @@ class GrammarRepository(private val context: Context) {
     @Volatile
     private var cachedModelId: String? = null
     @Volatile
+    private var cachedBaseUrl: String? = null
+    @Volatile
+    private var cachedReasoningEffort: String? = null
+    @Volatile
     private var cachedApiClient: ApiClient? = null
 
     @Synchronized
     private fun getClientConfig(): ClientConfig {
         val provider = apiKeyStore.getActiveProvider()
         val modelId = apiKeyStore.getModelId(provider) ?: ModelDefaults.forProvider(provider)
-        
-        // Return cached values if provider and model haven't changed and key exists
+        val baseUrl = apiKeyStore.getBaseUrl(provider)
+        val reasoningEffort = apiKeyStore.getReasoningEffort(provider)
+        val apiKey = apiKeyStore.getApiKey(provider).orEmpty()
+
+        // Return cached values if nothing that affects the request has changed.
         if (provider == cachedProvider
             && modelId == cachedModelId
-            && !cachedApiKey.isNullOrBlank()
+            && baseUrl == cachedBaseUrl
+            && reasoningEffort == cachedReasoningEffort
+            && apiKey == cachedApiKey
             && cachedApiClient != null) {
             return ClientConfig(cachedApiClient!!, cachedApiKey!!, cachedModelId!!, cachedProvider!!.name)
         }
-        
-        val apiKey = apiKeyStore.getApiKey(provider)
-        if (apiKey.isNullOrBlank()) {
+
+        // Custom OpenAI-compatible endpoints (local servers in particular) may
+        // legitimately run without an API key.
+        if (provider != Provider.OPENAI_COMPATIBLE && apiKey.isBlank()) {
             cachedProvider = null
             cachedApiKey = null
             cachedModelId = null
+            cachedBaseUrl = null
+            cachedReasoningEffort = null
             cachedApiClient = null
             throw MissingApiKeyException("API key missing. Please configure in settings.")
         }
-        
+
         cachedProvider = provider
         cachedApiKey = apiKey
         cachedModelId = modelId
-        cachedApiClient = ApiClientFactory.get(provider)
+        cachedBaseUrl = baseUrl
+        cachedReasoningEffort = reasoningEffort
+        cachedApiClient = ApiClientFactory.get(provider, baseUrl, reasoningEffort)
         android.util.Log.i(TAG, "Config loaded → provider=${provider.name}, model=$modelId")
         return ClientConfig(cachedApiClient!!, apiKey, modelId, provider.name)
     }

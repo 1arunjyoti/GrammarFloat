@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  GrammarFloat talks to user-configured AI endpoints. All first-party
+  providers (Anthropic, OpenAI, Gemini, Sarvam, OpenRouter, ...) use HTTPS,
+  but local model servers (Ollama, LM Studio, vLLM, llama.cpp) are commonly
+  reached over plain HTTP on loopback or the LAN.
+
+  Cleartext is permitted so those endpoints work. The scheme still comes from
+  the URL the user enters, so an HTTPS endpoint is never downgraded to HTTP.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

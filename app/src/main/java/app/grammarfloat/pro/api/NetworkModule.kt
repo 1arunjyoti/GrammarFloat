@@ -7,7 +7,8 @@ import java.util.concurrent.TimeUnit
 object NetworkModule {
     val okHttpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        // Reasoning-capable models can take a while before the first token.
+        .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 

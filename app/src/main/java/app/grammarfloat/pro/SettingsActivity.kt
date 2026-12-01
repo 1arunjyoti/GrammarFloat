@@ -36,6 +36,41 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var store: ApiKeyStore
     private lateinit var settingsStore: app.grammarfloat.pro.storage.SettingsStore
     private val providers = Provider.entries.toTypedArray()
+
+    private data class ReasoningOption(val labelRes: Int, val value: String?)
+
+    private val allReasoningOptions = listOf(
+        ReasoningOption(R.string.reasoning_default, null),
+        ReasoningOption(R.string.reasoning_none, "none"),
+        ReasoningOption(R.string.reasoning_minimal, "minimal"),
+        ReasoningOption(R.string.reasoning_low, "low"),
+        ReasoningOption(R.string.reasoning_medium, "medium"),
+        ReasoningOption(R.string.reasoning_high, "high"),
+        ReasoningOption(R.string.reasoning_xhigh, "xhigh"),
+        ReasoningOption(R.string.reasoning_max, "max")
+    )
+
+    /**
+     * Supported reasoning levels per provider (not per model). Each provider
+     * exposes a different set:
+     * - Anthropic has no "off" level (low is the cheapest).
+     * - Gemini has no "none" or "max"; "minimal" is its near-off level.
+     * - OpenAI and OpenAI-compatible endpoints expose the full range.
+     *
+     * Individual models may support only a subset of their provider's levels
+     * (for example, gpt-6-luna has no "minimal" and gemini-3.5-flash-lite has
+     * no "xhigh"), so "Default" is the safe choice for any model.
+     */
+    private fun reasoningOptionsFor(provider: Provider): List<ReasoningOption> {
+        val allowed = when (provider) {
+            Provider.ANTHROPIC -> setOf("low", "medium", "high", "xhigh", "max")
+            Provider.OPENAI -> setOf("none", "minimal", "low", "medium", "high", "xhigh", "max")
+            Provider.GEMINI -> setOf("minimal", "low", "medium", "high", "xhigh")
+            Provider.OPENAI_COMPATIBLE ->
+                setOf("none", "minimal", "low", "medium", "high", "xhigh", "max")
+        }
+        return allReasoningOptions.filter { it.value == null || it.value in allowed }
+    }
     private val activityScope = CoroutineScope(Dispatchers.Main + Job())
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -198,7 +233,8 @@ class SettingsActivity : AppCompatActivity() {
             val selectedProvider = providers[position]
             binding.etApiKey.setText(store.getApiKey(selectedProvider) ?: "")
             binding.etModelId.setText(store.getModelId(selectedProvider) ?: "")
-            updateModelHelperText(selectedProvider)
+            binding.etBaseUrl.setText(store.getBaseUrl(selectedProvider) ?: "")
+            updateProviderFields(selectedProvider)
         }
     }
 
@@ -215,6 +251,20 @@ class SettingsActivity : AppCompatActivity() {
                 binding.tilModelId.isEndIconVisible = !s.isNullOrEmpty()
             }
         })
+    }
+
+    private fun updateReasoningOptions(provider: Provider) {
+        val options = reasoningOptionsFor(provider)
+        val adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_dropdown_item_1line,
+            options.map { getString(it.labelRes) }
+        )
+        binding.spinnerReasoningEffort.setAdapter(adapter)
+
+        val saved = store.getReasoningEffort(provider)
+        val option = options.find { it.value == saved } ?: options[0]
+        binding.spinnerReasoningEffort.setText(getString(option.labelRes), false)
     }
 
     private fun setupPermissionButton() {
@@ -366,48 +416,77 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnSaveKey.setOnClickListener {
             val selectedText = binding.spinnerProvider.text.toString()
             val provider = providers.find { it.displayName == selectedText } ?: providers[0]
+            val isCustom = provider == Provider.OPENAI_COMPATIBLE
             val key = binding.etApiKey.text.toString().trim()
-            if (key.isNotBlank()) {
-                binding.btnSaveKey.isEnabled = false
-                binding.btnSaveKey.text = getString(R.string.validating)
+            val baseUrl = binding.etBaseUrl.text.toString().trim()
+            val typedModel = binding.etModelId.text.toString().trim()
 
-                // Resolve model ID before launching the coroutine
-                val modelId = binding.etModelId.text.toString().trim().let { typed ->
-                    typed.ifBlank { ModelDefaults.forProvider(provider) }
+            when {
+                isCustom && baseUrl.isBlank() -> {
+                    Toast.makeText(this, R.string.base_url_required, Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
                 }
+                isCustom && typedModel.isBlank() -> {
+                    Toast.makeText(this, R.string.model_id_required, Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                key.isBlank() && !isCustom -> {
+                    Toast.makeText(this, R.string.key_cannot_be_empty, Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+            }
 
-                activityScope.launch {
-                    try {
-                        val apiClient = ApiClientFactory.get(provider)
-                        // Send a tiny deliberately-wrong payload to test auth headers + model ID
-                        apiClient.checkGrammar("I is a engineer.", key, modelId)
+            binding.btnSaveKey.isEnabled = false
+            binding.btnSaveKey.text = getString(R.string.validating)
 
-                        if (store.setApiKey(provider, key)) {
-                            store.setActiveProvider(provider)
+            // Resolve model ID before launching the coroutine
+            val modelId = typedModel.ifBlank { ModelDefaults.forProvider(provider) }
+            val reasoningEffort = reasoningOptionsFor(provider).find {
+                getString(it.labelRes) == binding.spinnerReasoningEffort.text.toString()
+            }?.value
 
-                            // Persist or clear custom model ID
-                            val typedModel = binding.etModelId.text.toString().trim()
-                            if (typedModel.isNotBlank()) {
-                                store.setModelId(provider, typedModel)
-                            } else {
-                                store.clearModelId(provider)
-                            }
+            activityScope.launch {
+                try {
+                    val apiClient = ApiClientFactory.get(provider, baseUrl, reasoningEffort)
+                    // Send a tiny deliberately-wrong payload to test auth headers + model ID
+                    apiClient.checkGrammar("I is a engineer.", key, modelId)
 
-                            Toast.makeText(this@SettingsActivity, "${getString(R.string.key_verified_saved)} ($modelId)", Toast.LENGTH_SHORT).show()
+                    if (store.setApiKey(provider, key)) {
+                        store.setActiveProvider(provider)
+
+                        // Persist or clear custom model ID
+                        if (typedModel.isNotBlank()) {
+                            store.setModelId(provider, typedModel)
                         } else {
-                            Toast.makeText(this@SettingsActivity, "Failed to save API key", Toast.LENGTH_LONG).show()
+                            store.clearModelId(provider)
                         }
-                    } catch (e: app.grammarfloat.pro.api.ApiException.InvalidKey) {
-                        Toast.makeText(this@SettingsActivity, "Invalid API key", Toast.LENGTH_LONG).show()
-                    } catch (e: Exception) {
-                        Toast.makeText(this@SettingsActivity, "Validation failed: ${e.message}", Toast.LENGTH_LONG).show()
-                    } finally {
-                        binding.btnSaveKey.isEnabled = true
-                        binding.btnSaveKey.text = getString(R.string.save_key)
+
+                        // Persist or clear the custom endpoint
+                        if (isCustom) {
+                            store.setBaseUrl(provider, baseUrl)
+                        } else {
+                            store.clearBaseUrl(provider)
+                        }
+
+                        // Reasoning effort applies to every provider.
+                        if (reasoningEffort != null) {
+                            store.setReasoningEffort(provider, reasoningEffort)
+                        } else {
+                            store.clearReasoningEffort(provider)
+                        }
+
+                        Toast.makeText(this@SettingsActivity, "${getString(R.string.key_verified_saved)} ($modelId)", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this@SettingsActivity, "Failed to save API key", Toast.LENGTH_LONG).show()
                     }
+                } catch (e: app.grammarfloat.pro.api.ApiException.InvalidKey) {
+                    Toast.makeText(this@SettingsActivity, "Invalid API key", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this@SettingsActivity, "Validation failed: ${e.message}", Toast.LENGTH_LONG).show()
+                } finally {
+                    binding.btnSaveKey.isEnabled = true
+                    binding.btnSaveKey.text = getString(R.string.save_key)
                 }
-            } else {
-                Toast.makeText(this, R.string.key_cannot_be_empty, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -420,12 +499,20 @@ class SettingsActivity : AppCompatActivity() {
         binding.spinnerProvider.setText(provider.displayName, false)
         binding.etApiKey.setText(store.getApiKey(provider) ?: "")
         binding.etModelId.setText(store.getModelId(provider) ?: "")
-        updateModelHelperText(provider)
+        binding.etBaseUrl.setText(store.getBaseUrl(provider) ?: "")
+        updateProviderFields(provider)
         binding.tilModelId.isEndIconVisible = !binding.etModelId.text.isNullOrEmpty()
     }
 
-    private fun updateModelHelperText(provider: Provider) {
-        val default = ModelDefaults.forProvider(provider)
-        binding.tilModelId.helperText = getString(R.string.model_id_helper, default)
+    private fun updateProviderFields(provider: Provider) {
+        val isCustom = provider == Provider.OPENAI_COMPATIBLE
+        binding.tilBaseUrl.visibility = if (isCustom) View.VISIBLE else View.GONE
+        binding.tilReasoningEffort.visibility = View.VISIBLE
+        binding.tilModelId.helperText = if (isCustom) {
+            getString(R.string.model_id_helper_custom)
+        } else {
+            getString(R.string.model_id_helper, ModelDefaults.forProvider(provider))
+        }
+        updateReasoningOptions(provider)
     }
 }

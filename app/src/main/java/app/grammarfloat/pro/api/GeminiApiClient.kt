@@ -3,34 +3,26 @@ package app.grammarfloat.pro.api
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-object GeminiApiClient : ApiClient {
+class GeminiApiClient(private val reasoningEffort: String? = null) : ApiClient {
 
-    // ── Legacy generateContent API (gemini-1.x / gemini-2.x) ─────────────────
+    private companion object {
+        const val GRAMMAR_TEMPERATURE = 0.0
+    }
 
-    @Serializable
-    private data class GeminiRequest(
-        val systemInstruction: Content,
-        val contents: List<Content>
-    )
-
-    @Serializable
-    private data class Content(
-        val parts: List<Part>
-    )
-
-    @Serializable
-    private data class Part(
-        val text: String
-    )
+    // ── Response models ──────────────────────────────────────────────────────
 
     @Serializable
     private data class GeminiResponse(
@@ -42,13 +34,16 @@ object GeminiApiClient : ApiClient {
         val content: Content
     )
 
-    // ── New Interactions API (gemini-3.x+) ───────────────────────────────────
+    @Serializable
+    private data class Content(
+        val parts: List<Part>
+    )
 
     @Serializable
-    private data class InteractionsRequest(
-        val model: String,
-        val system_instruction: String,
-        val input: String
+    private data class Part(
+        val text: String? = null,
+        // Thinking models may return thought parts alongside the answer.
+        val thought: Boolean? = null
     )
 
     // ── Routing helper ───────────────────────────────────────────────────────
@@ -86,6 +81,91 @@ object GeminiApiClient : ApiClient {
         return null
     }
 
+    /**
+     * Maps an effort level to a Gemini 2.5 `thinkingBudget`. Gemini 3.x uses the
+     * Interactions API and takes `thinking_level` directly. Gemini 1.x / 2.0
+     * do not support thinking, so no budget is sent for them.
+     */
+    private fun thinkingBudget(modelId: String): Int? {
+        if (reasoningEffort.isNullOrBlank()) return null
+
+        val normalized = modelId.substringAfterLast("/").removePrefix("gemini-")
+        val parts = normalized.split("-", ".")
+        val major = parts.getOrNull(0)?.toIntOrNull() ?: return null
+        val minor = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        if (major < 2 || (major == 2 && minor < 5)) return null
+
+        return when (reasoningEffort) {
+            // 128 is the minimum accepted by Gemini 2.5 Pro; 0 (fully off) is
+            // only valid on Flash, so use the safe floor for both.
+            "minimal" -> 128
+            "low" -> 1024
+            "medium" -> 8192
+            "high" -> 24576
+            "xhigh" -> 32768
+            else -> null
+        }
+    }
+
+    // ── Request builders ─────────────────────────────────────────────────────
+
+    private fun buildInteractionsPayload(
+        model: String,
+        systemInstruction: String,
+        input: String,
+        temperature: Double?
+    ): String = buildJsonObject {
+        put("model", model)
+        put("system_instruction", systemInstruction)
+        put("input", input)
+        // Interactions are stored server-side by default (55 days on paid
+        // tiers). Grammar text is user content, so opt out.
+        put("store", false)
+        if (temperature != null || !reasoningEffort.isNullOrBlank()) {
+            putJsonObject("generation_config") {
+                if (temperature != null) {
+                    put("temperature", temperature)
+                }
+                if (!reasoningEffort.isNullOrBlank()) {
+                    put("thinking_level", reasoningEffort)
+                }
+            }
+        }
+    }.toString()
+
+    private fun buildGenerateContentPayload(
+        modelId: String,
+        systemInstruction: String,
+        userText: String,
+        temperature: Double?
+    ): String = buildJsonObject {
+        putJsonObject("systemInstruction") {
+            putJsonArray("parts") {
+                addJsonObject { put("text", systemInstruction) }
+            }
+        }
+        putJsonArray("contents") {
+            addJsonObject {
+                putJsonArray("parts") {
+                    addJsonObject { put("text", userText) }
+                }
+            }
+        }
+        val budget = thinkingBudget(modelId)
+        if (temperature != null || budget != null) {
+            putJsonObject("generationConfig") {
+                if (temperature != null) {
+                    put("temperature", temperature)
+                }
+                if (budget != null) {
+                    putJsonObject("thinkingConfig") {
+                        put("thinkingBudget", budget)
+                    }
+                }
+            }
+        }
+    }.toString()
+
     // ── ApiClient implementation ─────────────────────────────────────────────
 
     override suspend fun checkGrammar(text: String, apiKey: String, modelId: String): String =
@@ -96,14 +176,16 @@ object GeminiApiClient : ApiClient {
                         apiKey = apiKey,
                         modelId = modelId,
                         systemInstruction = Prompts.GRAMMAR_CORRECTION,
-                        input = text
+                        input = text,
+                        temperature = GRAMMAR_TEMPERATURE
                     )
                 } else {
                     callGenerateContentApi(
                         apiKey = apiKey,
                         modelId = modelId,
                         systemInstruction = Prompts.GRAMMAR_CORRECTION,
-                        userText = text
+                        userText = text,
+                        temperature = GRAMMAR_TEMPERATURE
                     )
                 }
             }
@@ -168,16 +250,12 @@ object GeminiApiClient : ApiClient {
         apiKey: String,
         modelId: String,
         systemInstruction: String,
-        input: String
+        input: String,
+        temperature: Double? = null
     ): String {
         val modelResourceName = if (modelId.startsWith("models/")) modelId else "models/$modelId"
-        val payload = InteractionsRequest(
-            model = modelResourceName,
-            system_instruction = systemInstruction,
-            input = input
-        )
 
-        val jsonBody = NetworkModule.json.encodeToString(payload)
+        val jsonBody = buildInteractionsPayload(modelResourceName, systemInstruction, input, temperature)
         val requestBody = jsonBody.toRequestBody("application/json".toMediaType())
 
         val request = Request.Builder()
@@ -207,14 +285,10 @@ object GeminiApiClient : ApiClient {
         apiKey: String,
         modelId: String,
         systemInstruction: String,
-        userText: String
+        userText: String,
+        temperature: Double? = null
     ): String {
-        val payload = GeminiRequest(
-            systemInstruction = Content(listOf(Part(systemInstruction))),
-            contents = listOf(Content(listOf(Part(userText))))
-        )
-
-        val jsonBody = NetworkModule.json.encodeToString(payload)
+        val jsonBody = buildGenerateContentPayload(modelId, systemInstruction, userText, temperature)
         val requestBody = jsonBody.toRequestBody("application/json".toMediaType())
 
         val normalizedModelId = modelId.substringAfterLast("/")
@@ -234,7 +308,9 @@ object GeminiApiClient : ApiClient {
                 throw ApiException.ParseError()
             }
 
-            geminiResponse.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text?.trim()
+            geminiResponse.candidates?.firstOrNull()?.content?.parts
+                ?.firstOrNull { it.thought != true && !it.text.isNullOrBlank() }
+                ?.text?.trim()
                 ?: throw ApiException.ParseError()
         }
     }

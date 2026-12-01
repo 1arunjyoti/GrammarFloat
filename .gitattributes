@@ -1,0 +1,10 @@
+# The release workflow runs on Linux. Keep shell scripts LF so ./gradlew works
+# there even when the repository is edited on Windows.
+
+gradlew     text eol=lf
+*.sh        text eol=lf
+gradlew.bat text eol=crlf
+*.bat       text eol=crlf
+
+# Never touch binary artifacts.
+*.jar binary

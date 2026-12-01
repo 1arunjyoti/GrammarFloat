@@ -22,7 +22,7 @@ The application offers powerful AI-driven text enhancements:
 - **Quick Settings Tile:** Perform manual grammar checks directly from the Quick Settings panel on a floating window without opening the app.
 - **Material 3 Design:** A fully redesigned user interface following Google's Material 3 Expressive guidelines.
 - **Privacy-First:** User API keys are stored locally using encrypted storage. The app communicates directly with AI providers without any intermediary backend servers.
-- **Provider Choice:** Supports multiple major AI providers (Anthropic, OpenAI, Gemini) so users can choose their preferred model.
+- **Provider Choice:** Supports multiple major AI providers (Anthropic, OpenAI, Gemini) plus any **OpenAI-compatible** endpoint (OpenRouter, Groq, Together, DeepSeek, Mistral, xAI, Ollama, LM Studio, vLLM, …) so users can choose their preferred model.
 
 ## Tech Requirements
 
@@ -62,7 +62,8 @@ The application is built around a transient, service-based architecture located 
 6. **`GrammarRepository` & Polymorphic API Clients**:
    - Abstraction layer (`GrammarRepository`) for managing API calls cleanly.
    - The `ApiClient` interface supports `checkGrammar`, `explainCorrection`, and `adjustTone`.
-   - Handled dynamically by `ApiClientFactory` returning the user's selected provider implementation (`AnthropicApiClient`, `OpenAiApiClient`, or `GeminiApiClient`).
+   - Handled dynamically by `ApiClientFactory` returning the user's selected provider implementation (`AnthropicApiClient`, `OpenAiApiClient`, `GeminiApiClient`, or `OpenAiCompatibleApiClient`).
+   - `OpenAiCompatibleApiClient` targets the widely implemented `/chat/completions` shape and takes a user-supplied base URL, so any OpenAI-compatible service works without code changes.
 
 ## Installation Guide
 
@@ -104,6 +105,34 @@ Since GrammarFloat is not currently available on the Google Play Store, you must
 4. **App Exclusions:** If the floating button gets in the way in certain apps, use the **Excluded Apps** menu in the main application to disable the button for those specific applications.
 5. **Model ID:** The app allows you to select different AI models from your chosen provider. You can change the model by entering the model id provided by the selected provider in the settings.
 
+### Reasoning Effort
+
+The **Reasoning effort** setting controls how much the model thinks before answering. It applies to every provider and is stored per provider:
+
+| Provider | API field | Available levels |
+|----------|-----------|------------------|
+| Anthropic | `output_config.effort` | Low, Medium, High, XHigh, Max |
+| OpenAI | `reasoning.effort` | None, Minimal, Low, Medium, High, XHigh, Max |
+| Gemini | `thinking_level` (3.x) / `thinkingConfig.thinkingBudget` (2.5) | Minimal, Low, Medium, High, XHigh |
+| Custom | `reasoning_effort` | None, Minimal, Low, Medium, High, XHigh, Max |
+
+**Default** uses the app's fast setting for grammar checks: `none` for OpenAI's `gpt-6-luna`, `low` for Anthropic (its minimum — Anthropic has no `none`), and the model's own `minimal` for Gemini. Lower levels are faster and cheaper. Some models accept only a subset of levels (for example, OpenAI's GPT-6 Astra/Sol reject `none`), so pick a level the model supports.
+
+### Using a Custom OpenAI-Compatible Provider
+
+Select **Custom (OpenAI-compatible)** in the provider dropdown, then fill in:
+
+| Field | Example | Notes |
+|-------|---------|-------|
+| Base URL | `https://openrouter.ai/api/v1` | Include the version path. A full `.../chat/completions` URL also works. |
+| Model ID | `openai/gpt-4o-mini` | Required — there is no default for custom endpoints. |
+| Reasoning effort | `None` | Optional. See [Reasoning Effort](#reasoning-effort) above. |
+| API Key | `sk-or-...` | Optional for local servers that do not require auth. |
+
+The app calls `POST <base-url>/chat/completions` with a standard `Authorization: Bearer <key>` header. This works with OpenRouter, Groq, Together, DeepSeek, Mistral, xAI, Sarvam AI, and local servers such as Ollama (`http://localhost:11434/v1`), LM Studio (`http://localhost:1234/v1`), and vLLM. For local servers, use `http://` and make sure the phone can reach the host (same network or `adb reverse`).
+
+**Sarvam AI example:** Base URL `https://api.sarvam.ai/v1`, Model ID `sarvam-105b` (or `sarvam-105b-conversations`), API key from the Sarvam dashboard. `sarvam-105b` enables reasoning by default, which makes grammar checks slower — set **Reasoning effort** to **None** to disable it.
+
 ## How to Maintain the Project
 
 - **Adding New AI Providers:** To add a new provider, create a new class implementing the `ApiClient` interface in the `api` package, add the provider to the `Provider` enum, and update the `ApiClientFactory` and `SettingsActivity` UI.
@@ -138,7 +167,7 @@ GrammarFloat is designed with privacy as a core principle:
 
 - **No Data Collection:** The app does not collect, store, or transmit any personal data, usage analytics, or crash reports to any third party (including the developer).
 - **Local API Key Storage:** Your AI provider API keys are stored locally on your device using Android's encrypted `EncryptedSharedPreferences`. They never leave your device except when making direct API calls to your chosen provider.
-- **Direct AI Communication:** Text you send for grammar checking is transmitted **directly from your device** to the AI provider you selected (Anthropic, OpenAI, or Google Gemini). The developer has no access to this data.
+- **Direct AI Communication:** Text you send for grammar checking is transmitted **directly from your device** to the AI provider you selected (Anthropic, OpenAI, Google Gemini, or any custom OpenAI-compatible endpoint you configure). The developer has no access to this data.
 - **No Intermediary Servers:** There are no backend servers, proxies, or logging infrastructure operated by the developer.
 - **Permissions:** The app requests only the permissions strictly required for its functionality (overlay, accessibility, internet, notifications). See the [Permissions](#permissions) section for details.
 - **Open Source:** The full source code is available for audit. You can verify the privacy claims by inspecting the code.
@@ -202,3 +231,25 @@ Here are standard Gradle commands for building and testing the app:
 ```bash
 ./gradlew assembleRelease
 ```
+
+## Releasing
+
+See [RELEASING.md](RELEASING.md) for the full procedure, including required secrets and troubleshooting.
+
+**Build a signed APK locally** (bumps the version, builds, verifies the signature):
+
+```powershell
+.\release.ps1                 # patch bump: 2.5.7 -> 2.5.8
+.\release.ps1 -Bump minor     # 2.5.7 -> 2.6.0
+.\release.ps1 -DryRun         # preview without changing anything
+```
+
+**Publish through CI** by pushing a tag containing `--release`:
+
+```bash
+git tag v2.6.0--release
+git push origin v2.6.0--release
+```
+
+The release body comes from the matching `## <version>` section in [CHANGELOG.md](CHANGELOG.md); if that section is missing, GitHub's auto-generated notes are used.
+
